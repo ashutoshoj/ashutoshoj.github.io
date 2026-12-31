@@ -1,0 +1,1216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShapleyMerge &middot; Ashutosh Ojha</title>
+<meta name="description" content="Causal merging for single-prompt Pareto frontiers: conservative Monte Carlo Shapley pruning, contrastive WHEN gating, and paired Lower Confidence Bounds.">
+<meta name="author" content="Ashutosh Ojha">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ShapleyMerge: Causal Merging for Single-Prompt Pareto Frontiers">
+<meta property="og:description" content="Closing GEPA's single-prompt merge gap with conservative Monte Carlo Shapley and contrastive WHEN gating.">
+<meta property="og:url" content="https://ashutoshoj.github.io/blog/shapley-merge/">
+<meta property="og:image" content="https://ashutoshoj.github.io/blog/shapley-merge/assets/schematic.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0d24" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000066'/%3E%3Cpath d='M6 25C11 25 11 17 16 17S21 9 26 9' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='26' cy='9' r='3.8' fill='%23e9a100'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400;1,700&display=swap">
+<style>
+/* ---------- Exact tokens from ashutoshoj.github.io (Gentium, #000066, #e9a100) ---------- */
+:root {
+  --paper: #ffffff;
+  --ink: #000000;
+  --indigo: #000066;
+  --slate: #585a78;
+  --rule: #d9dbe9;
+  --branch: #a7abc9;
+  --marigold: #e9a100;
+  --code: #f3f4f9;
+  --underline: rgba(0, 0, 102, .3);
+  --naive: #a82820;
+  --gain: #156634;
+  --rail: 8.75rem;
+  --gap: 1.5rem;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0c0d24;
+    --ink: #ebebf3;
+    --indigo: #b4bbff;
+    --slate: #a3a6c4;
+    --rule: #2c2f52;
+    --branch: #4b4f7d;
+    --marigold: #f4b52a;
+    --code: #16183a;
+    --underline: rgba(180, 187, 255, .38);
+    --naive: #e37b74;
+    --gain: #62d48c;
+    color-scheme: dark;
+  }
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Gentium Book Plus", "Gentium Plus", Cambria, "Palatino Linotype", "Book Antiqua", Charter, serif;
+  font-size: 1.125rem;
+  line-height: 1.62;
+  font-kerning: normal;
+  font-variant-numeric: lining-nums;
+}
+p, h1, h2, h3, figure { margin: 0; }
+h1, h2, h3 { font-weight: 400; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+a {
+  color: var(--indigo);
+  text-decoration: underline;
+  text-decoration-color: var(--underline);
+  text-decoration-thickness: 1px;
+  text-underline-offset: .2em;
+}
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--indigo); outline-offset: 3px; border-radius: 2px; }
+.textbutton {
+  font: inherit;
+  color: var(--indigo);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--underline);
+  text-decoration-thickness: 1px;
+  text-underline-offset: .2em;
+}
+.textbutton:hover { text-decoration-color: currentColor; }
+.textbutton[aria-selected="true"] {
+  color: var(--ink);
+  font-style: italic;
+  font-weight: 400;
+  text-decoration: none;
+  border-bottom: 1.5px solid var(--marigold);
+  padding-bottom: 1px;
+}
+.skip { position: absolute; left: 1rem; top: -3rem; padding: .4rem .75rem; background: var(--paper); z-index: 10; }
+.skip:focus { top: 1rem; }
+.wrap { width: 100%; max-width: 62rem; margin-inline: auto; padding-inline: clamp(1.25rem, 5vw, 3rem); }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .84em;
+  background: var(--code);
+  padding: .08em .3em;
+  border-radius: 3px;
+}
+math { font-size: 1.03em; color: var(--ink); }
+.eq-block { margin: 1.05rem 0; text-align: center; }
+.eq-block img { display: inline-block; max-width: 100%; height: auto; vertical-align: middle; }
+.sc { font-variant-caps: small-caps; letter-spacing: .03em; }
+
+/* ---------- Top bar (exact ashutoshoj.github.io) ---------- */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem 2rem;
+  padding-top: 1.4rem;
+  font-size: 1rem;
+}
+.top .home { color: var(--ink); text-decoration: none; }
+.top ul { display: flex; flex-wrap: wrap; gap: .25rem 1.35rem; }
+.top nav a { color: var(--slate); text-decoration: none; }
+.top nav a:hover { color: var(--indigo); text-decoration: underline; }
+
+/* ---------- Animated Pareto-merge hero SVG ---------- */
+.search { margin-top: clamp(1.75rem, 4vw, 2.75rem); }
+.tree { display: block; width: 100%; height: clamp(10rem, 21vw, 13.5rem); overflow: visible; }
+.search figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .35rem 1.5rem;
+  margin-top: .75rem;
+  font-size: .9375rem;
+  line-height: 1.45;
+  color: var(--slate);
+}
+.search figcaption span { font-style: italic; max-width: 64ch; }
+
+.tree .edge {
+  fill: none; stroke: var(--branch); stroke-width: 1.1;
+  stroke-dasharray: var(--len); stroke-dashoffset: var(--len);
+  transition: stroke-dashoffset .34s cubic-bezier(.3, .7, .4, 1) var(--d), opacity .55s ease var(--fd, 0s);
+}
+.tree .lineage {
+  fill: none; stroke: var(--indigo); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: var(--len); stroke-dashoffset: var(--len);
+  transition: stroke-dashoffset .72s cubic-bezier(.45, 0, .2, 1) var(--d);
+}
+.tree .node {
+  fill: var(--paper); stroke: var(--branch); stroke-width: 1.25;
+  transform: scale(0); transform-box: fill-box; transform-origin: center;
+  transition: transform .26s cubic-bezier(.2, .9, .3, 1.3) var(--d), opacity .55s ease var(--fd, 0s),
+              fill .4s ease var(--kd, 0s), stroke .4s ease var(--kd, 0s);
+}
+.tree .best {
+  fill: var(--marigold);
+  transform: scale(0); transform-box: fill-box; transform-origin: center;
+  transition: transform .42s cubic-bezier(.2, .9, .3, 1.4) var(--d);
+}
+.tree .halo {
+  fill: none; stroke: var(--marigold); stroke-width: 1.1; opacity: 0;
+  transform: scale(.3); transform-box: fill-box; transform-origin: center;
+  transition: opacity .65s ease var(--d), transform .9s cubic-bezier(.2, .8, .2, 1) var(--d);
+}
+.tree .lbl {
+  fill: var(--slate); font-family: "Gentium Book Plus", Cambria, "Palatino Linotype", serif; font-size: 11px; font-style: italic;
+  opacity: 0; transition: opacity .45s ease var(--d);
+}
+.tree.run .edge, .tree.run .lineage { stroke-dashoffset: 0; }
+.tree.run .node, .tree.run .best { transform: scale(1); }
+.tree.run .fade { opacity: .32; }
+.tree.run .node.kept { fill: var(--indigo); stroke: var(--indigo); }
+.tree.run .node.gated { fill: var(--paper); stroke: var(--marigold); stroke-width: 2; }
+.tree.run .halo { opacity: .65; transform: scale(1); }
+.tree.run .lbl { opacity: 1; }
+
+/* ---------- Intro ---------- */
+.intro { margin-top: clamp(2.25rem, 6vw, 3.5rem); }
+h1 {
+  font-size: clamp(2.5rem, 6.2vw, 3.5rem);
+  line-height: 1.05;
+  letter-spacing: -.012em;
+  color: var(--indigo);
+}
+.tagline {
+  margin-top: .5rem;
+  font-size: clamp(1.2rem, 2.7vw, 1.45rem);
+  line-height: 1.35;
+  font-style: italic;
+}
+.byline {
+  margin-top: .85rem;
+  font-size: .96rem;
+  color: var(--slate);
+}
+.ai-note {
+  margin-top: 1.15rem;
+  max-width: 65ch;
+  border-left: 2px solid var(--rule);
+  padding-left: 1rem;
+  font-size: .95rem;
+  line-height: 1.55;
+  color: var(--slate);
+}
+.ai-note em { color: var(--indigo); font-style: italic; }
+
+/* ---------- Whiteboard modal dialog ---------- */
+dialog.wb-modal {
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  width: calc(100% - 2rem);
+  max-width: 54rem;
+  max-height: 90vh;
+  margin: auto;
+  overflow: auto;
+}
+dialog.wb-modal::backdrop {
+  background: rgba(0, 0, 0, .55);
+}
+.wb-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem 1.25rem;
+  padding: .9rem 1.25rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  z-index: 2;
+}
+.wb-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--indigo);
+  font-weight: 400;
+}
+.wb-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 1.15rem;
+  font-size: .95rem;
+}
+.wb-body { padding: 1.1rem 1.25rem 1.5rem; }
+.wb-intro { font-size: .96rem; color: var(--slate); margin-bottom: 1.2rem; max-width: 65ch; }
+.wb-item + .wb-item { margin-top: 1.5rem; }
+.wb-lbl { font-size: .94rem; color: var(--slate); margin-bottom: .45rem; }
+.wb-item img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.bio { margin-top: 1.65rem; max-width: 65ch; }
+.bio p + p { margin-top: .9em; }
+
+/* ---------- Sections with left rail (exact ashutoshoj.github.io) ---------- */
+section { margin-top: clamp(3.5rem, 8vw, 5.25rem); scroll-margin-top: 1.5rem; }
+h2 { font-size: 1.5rem; line-height: 1.2; color: var(--indigo); margin-bottom: 1.25rem; }
+h3.subh { font-size: 1.2rem; line-height: 1.3; color: var(--indigo); margin: 2rem 0 .45rem; font-weight: 400; }
+.what h3 { font-size: 1.15rem; line-height: 1.3; color: var(--indigo); margin: 0 0 .45rem; font-weight: 400; }
+.lead-p { max-width: 65ch; margin-bottom: 1.35rem; }
+.row { display: grid; grid-template-columns: var(--rail) minmax(0, 65ch); column-gap: var(--gap); }
+.when {
+  grid-column: 1;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--slate);
+  font-size: 1rem;
+  line-height: 1.62;
+  padding-top: .08rem;
+}
+.what { grid-column: 2; border-left: 1px solid var(--rule); padding: 0 0 1.6rem 1.35rem; }
+.row:last-child .what { padding-bottom: .2rem; }
+.what p + p { margin-top: .65em; }
+
+/* ---------- Schematic & LaTeX figures (borderless, floating on paper) ---------- */
+.schem-fig { margin: 0 0 2.25rem; max-width: 56rem; }
+.schem-frame { background: #ffffff; border-radius: 4px; padding: .5rem; }
+.schem-fig img { display: block; width: 100%; height: auto; border-radius: 2px; }
+.schem-fig figcaption {
+  margin-top: .65rem;
+  font-size: .9375rem;
+  font-style: italic;
+  color: var(--slate);
+  max-width: 65ch;
+}
+
+.algo-fig { margin: .5rem 0 0; max-width: 50rem; }
+.algo-fig img { display: block; width: 100%; height: auto; }
+
+/* ---------- Inline view switcher (plain underlined links, zero boxes) ---------- */
+.view-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem 1.2rem;
+  margin: .25rem 0 1.5rem;
+  font-size: .98rem;
+  color: var(--slate);
+}
+.view-panel[hidden] { display: none; }
+
+/* ---------- Unboxed 2x3 zoomed bar charts ---------- */
+.bar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem 1.5rem;
+  max-width: 52rem;
+}
+.mini-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 1rem;
+  margin-bottom: .15rem;
+}
+.mini-title strong { font-weight: 400; font-style: italic; color: var(--indigo); font-size: 1.05rem; }
+.mini-title span { font-size: .88rem; color: var(--slate); font-variant-numeric: lining-nums tabular-nums; }
+.mini-title span.up { color: var(--gain); }
+.mini-title span.dn { color: var(--naive); }
+.mini-svg { width: 100%; height: auto; display: block; }
+.ptick { fill: var(--slate); font-family: "Gentium Book Plus", Cambria, "Palatino Linotype", serif; font-size: 10.5px; font-variant-numeric: lining-nums tabular-nums; }
+.pval  { font-family: "Gentium Book Plus", Cambria, "Palatino Linotype", serif; font-size: 11px; font-variant-numeric: lining-nums tabular-nums; }
+.plbl  { fill: var(--indigo); font-family: "Gentium Book Plus", Cambria, "Palatino Linotype", serif; font-size: 13px; font-weight: 400; font-style: italic; }
+.psub  { fill: var(--slate); font-family: "Gentium Book Plus", Cambria, "Palatino Linotype", serif; font-size: 10.5px; font-style: italic; }
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.25rem;
+  margin-bottom: 1.15rem;
+  font-size: .92rem;
+  color: var(--slate);
+}
+.legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.sw { width: 10px; height: 10px; display: inline-block; border-radius: 1.5px; }
+.sw-dash { width: 14px; border-top: 1.5px dashed var(--marigold); display: inline-block; }
+.plot-scroll { overflow-x: auto; max-width: 50rem; }
+.plot-svg { width: 100%; height: auto; display: block; min-width: 520px; }
+.plot-cap { margin-top: .85rem; max-width: 65ch; font-size: .9375rem; font-style: italic; color: var(--slate); }
+
+/* ---------- Booktabs tables (zero boxes) ---------- */
+.table-wrap { overflow-x: auto; max-width: 100%; margin: 1.75rem 0 1rem; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .95rem;
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1.5px solid var(--ink);
+}
+thead th {
+  text-align: left;
+  font-weight: 400;
+  font-style: italic;
+  color: var(--slate);
+  padding: .55rem .55rem;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+thead th.num, tbody td.num { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+tbody td { padding: .52rem .55rem; border-bottom: 1px solid var(--rule); vertical-align: baseline; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+.std { font-size: .82em; color: var(--slate); font-weight: 400; margin-left: .12em; }
+.delta-table { margin: .65rem 0 .85rem; min-width: 400px; font-size: .92rem; }
+.delta-table th.num, .delta-table td.num { text-align: center; }
+.pos { color: var(--gain); }
+.neg { color: var(--naive); }
+.sum-col { background: var(--code); }
+
+.prose-after { max-width: 65ch; margin-top: 1.25rem; }
+.prose-after p + p { margin-top: .9em; }
+.footnote { max-width: 65ch; font-size: .93rem; color: var(--slate); font-style: italic; margin-top: .5rem; }
+
+/* ---------- Footer (exact ashutoshoj.github.io) ---------- */
+.foot {
+  margin-top: clamp(4rem, 10vw, 6rem);
+  padding: 1.5rem 0 3rem;
+  border-top: 1px solid var(--rule);
+  font-size: 1rem;
+  color: var(--slate);
+}
+.foot .links { display: flex; flex-wrap: wrap; gap: .35rem 1.5rem; margin-top: .5rem; }
+.foot .updated { margin-top: 1rem; font-size: .9375rem; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 47.99rem) {
+  body { font-size: 1.0625rem; }
+  .top .home { display: none; }
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .when { text-align: left; border-left: 1px solid var(--rule); padding: 0 0 0 1.1rem; font-size: .9375rem; font-style: italic; }
+  .what { grid-column: 1; padding-left: 1.1rem; }
+  .bar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 1.1rem; }
+}
+@media (max-width: 30rem) {
+  .bar-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .tree * { transition: none !important; }
+}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="home" href="https://ashutoshoj.github.io/">Ashutosh Ojha</a>
+  <nav aria-label="Sections">
+    <ul>
+      <li><a href="#gap">The gap</a></li>
+      <li><a href="#method">Method</a></li>
+      <li><a href="#algorithm">Algorithm</a></li>
+      <li><a href="#results">Results</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+  <!-- The one bold element: animated Pareto-frontier causal merge -->
+  <figure class="wrap search">
+    <svg class="tree" id="tree" viewBox="0 0 880 190" role="img" aria-label="Animated schematic of three Pareto frontier prompts splitting into clauses, pruning harmful clauses, gating a conflict, and merging into one prompt"></svg>
+    <figcaption>
+      <span>Three Pareto frontier prompts branch into atomic clauses; ShapleyMerge prunes harmful clauses, gates conflicts, and merges the surviving rules into one prompt.</span>
+      <button type="button" class="textbutton" id="rerun">Run the merge again</button>
+    </figcaption>
+  </figure>
+
+  <!-- Intro -->
+  <div class="wrap intro">
+    <h1>ShapleyMerge</h1>
+    <p class="tagline">Causal merging for single-prompt Pareto frontiers.</p>
+    <p class="byline">Ashutosh Ojha &middot; December 2026 &middot; <code>gpt-6-luna</code> &middot; 3 seeds &middot; validation-only selection</p>
+
+    <aside class="ai-note" aria-label="AI use disclosure">
+      <em>AI use note.</em> I designed the algorithm, ran the experiments, and wrote out the worked example by hand first, then used an AI assistant (Neon) to write this blog in clean English, build the page, and generate the schematic. I read every line of this post and take full responsibility for its claims and numbers. You can view <a href="whiteboard.html" id="open-wb" target="_blank" rel="noopener">my raw algorithm whiteboard notes (3 pages)</a>.
+    </aside>
+
+    <div class="bio" id="gap">
+      <p>
+        <a href="https://arxiv.org/abs/2507.19457">GEPA</a> (<code>gepa v0.1.4</code>) evolves diverse Pareto frontiers of prompts, yet on single-prompt agents its built-in merger (<code>use_merge=True</code>) never runs: its crossover rule requires swapping modules across at least two named components, so with a single prompt it executes zero merges and falls back to one prompt <math><msup><mi>p</mi><mo>*</mo></msup></math>.
+      </p>
+      <p>
+        Asking an LLM to summarize three frontier prompts into one fails for two reasons: summarization rewrites exact phrasing that worked, and specialist rules from different prompts collide unconditionally, crashing <strong>&minus;4.9</strong> on MuSiQue and <strong>&minus;4.3</strong> on MATH-500. The goal here is not to replace GEPA, but to squeeze more performance out of the Pareto frontier GEPA already finds: ShapleyMerge leaves official GEPA untouched and merges its saved frontier post-hoc using conservative <a href="https://www.emergentmind.com/topics/monte-carlo-shapley-value-estimation">Monte Carlo Shapley</a>, contrastive <span class="sc">When</span> gating, and paired Lower Confidence Bounds.
+      </p>
+    </div>
+  </div>
+
+  <!-- Method: schematic + left-rail worked example -->
+  <section class="wrap" id="method">
+    <h2>Method</h2>
+
+    <figure class="schem-fig">
+      <div class="schem-frame">
+        <img src="assets/schematic.jpg" alt="ShapleyMerge conceptual schematic showing GEPA Pareto Frontier atomic splitting, separate Stage 1 per-prompt Shapley audit with raw p* bypass, Stage 2 gating and merge with WHEN gating and paired LCB donor test, and Final Prompt selected on validation LCB">
+      </div>
+      <figcaption>Overview: ShapleyMerge audits each frontier prompt separately before any cross-prompt merge, prunes harmful clauses conservatively, adds contrastive <span class="sc">When</span> prefixes to conflicting rules, and admits donors only when paired validation LCB improves.</figcaption>
+    </figure>
+
+    <p class="lead-p">
+      I prefer taking a concrete example and dry-running the algorithm. Below, we track a live candidate leaderboard on validation (<math><mi mathvariant="normal">LCB</mi><mo>=</mo><mover accent="true"><mi>s</mi><mo>&macr;</mo></mover><mo>&minus;</mo><mn>0.35</mn><mspace width="0.15em"/><mi mathvariant="normal">SE</mi></math>) from GEPA&rsquo;s frontier to the single winning prompt.
+    </p>
+
+    <ol>
+      <li class="row">
+        <p class="when">Input</p>
+        <div class="what">
+          <h3>Frontier &amp; safety floor</h3>
+          <p>
+            Official GEPA returns up to <math><mi>K</mi><mo>=</mo><mn>3</mn></math> Pareto frontier prompts on top of a fixed task core <math><mi>B</mi></math> (<math><msub><mi>P</mi><mn>1</mn></msub></math> is always GEPA&rsquo;s best prompt on validation):
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-input-dark.png">
+              <img src="assets/eq-input-light.png" alt="P1 (GEPA best): s_bar=0.68, SE=0.05 -> LCB=0.663; P2: 0.65 -> 0.633; P3: 0.64 -> 0.623" style="width:497px;">
+            </picture>
+          </div>
+          <p>
+            We start our candidate pool <math><mi mathvariant="script">C</mi></math> with untouched <math><msub><mi>P</mi><mn>1</mn></msub></math> (LCB 0.663) as a safety floor, then ask an LLM to split each prompt into up to <math><mi>M</mi><mo>=</mo><mn>6</mn></math> verbatim atomic clauses: <math><msub><mi>P</mi><mn>1</mn></msub><mo>&rarr;</mo><mo>{</mo><msub><mi>a</mi><mn>1</mn></msub><mo>,</mo><msub><mi>a</mi><mn>2</mn></msub><mo>,</mo><msub><mi>a</mi><mn>3</mn></msub><mo>}</mo></math>, <math><msub><mi>P</mi><mn>2</mn></msub><mo>&rarr;</mo><mo>{</mo><msub><mi>b</mi><mn>1</mn></msub><mo>,</mo><msub><mi>b</mi><mn>2</mn></msub><mo>,</mo><msub><mi>b</mi><mn>3</mn></msub><mo>}</mo></math>, and <math><msub><mi>P</mi><mn>3</mn></msub><mo>&rarr;</mo><mo>{</mo><msub><mi>c</mi><mn>1</mn></msub><mo>,</mo><msub><mi>c</mi><mn>2</mn></msub><mo>,</mo><msub><mi>c</mi><mn>3</mn></msub><mo>}</mo></math>.
+          </p>
+        </div>
+      </li>
+
+      <li class="row">
+        <p class="when">Stage 1</p>
+        <div class="what">
+          <h3>Per-prompt conservative Shapley pruning</h3>
+          <p>
+            Rather than pooling all clauses into one noisy bag, we audit each prompt separately. Inside <math><msub><mi>P</mi><mn>1</mn></msub></math>, we sample <math><mi>R</mi><mo>=</mo><mn>6</mn></math> random permutations without replacement (a hyperparameter; <a href="https://doi.org/10.1016/j.cor.2008.04.004">Castro et al., 2009</a>), adding one clause at a time onto <math><mi>B</mi></math> and recording each clause&rsquo;s marginal delta <math><mi>&Delta;</mi><mo>=</mo><mtext>after</mtext><mo>&minus;</mo><mtext>before</mtext></math> on every validation question:
+          </p>
+          <div class="table-wrap" style="margin:.75rem 0 .85rem;">
+            <table class="delta-table" aria-label="Illustrative marginal delta table for clause a1">
+              <thead>
+                <tr>
+                  <th>Clause <math><msub><mi>a</mi><mn>1</mn></msub></math> (<math><mi>&Delta;</mi><mo>=</mo><mtext>after</mtext><mo>&minus;</mo><mtext>before</mtext></math>)</th>
+                  <th class="num">Q1</th><th class="num">Q2</th><th class="num">Q3</th><th class="num">Q4</th>
+                  <th class="num sum-col">Row avg</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Round 1 <math><mo>[</mo><msub><mi>a</mi><mn>1</mn></msub><mo>,</mo><msub><mi>a</mi><mn>2</mn></msub><mo>,</mo><msub><mi>a</mi><mn>3</mn></msub><mo>]</mo></math></td><td class="num pos">+1</td><td class="num">0</td><td class="num pos">+1</td><td class="num">0</td><td class="num sum-col">+0.50</td></tr>
+                <tr><td>Round 2 <math><mo>[</mo><msub><mi>a</mi><mn>2</mn></msub><mo>,</mo><msub><mi>a</mi><mn>1</mn></msub><mo>,</mo><msub><mi>a</mi><mn>3</mn></msub><mo>]</mo></math></td><td class="num pos">+1</td><td class="num neg">&minus;1</td><td class="num">0</td><td class="num">0</td><td class="num sum-col">0.00</td></tr>
+                <tr><td>Round 3 <math><mo>[</mo><msub><mi>a</mi><mn>3</mn></msub><mo>,</mo><msub><mi>a</mi><mn>2</mn></msub><mo>,</mo><msub><mi>a</mi><mn>1</mn></msub><mo>]</mo></math></td><td class="num">0</td><td class="num neg">&minus;1</td><td class="num pos">+1</td><td class="num">0</td><td class="num sum-col">0.00</td></tr>
+                <tr class="sum-col"><td>Col avg (<math><msub><mi>e</mi><mn>1</mn></msub></math>)</td><td class="num pos">+0.67</td><td class="num neg">&minus;0.67</td><td class="num pos">+0.67</td><td class="num">0.00</td><td class="num"><math><mover accent="true"><mi>&phi;</mi><mo>^</mo></mover><mo>=</mo><mn>+0.17</mn></math></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Drawing on two-way ANOVA, we decompose uncertainty along both axes: row averages give permutation-order noise (<math><msub><mi mathvariant="normal">SE</mi><mi mathvariant="normal">perm</mi></msub></math>) and column averages give validation-set noise (<math><msub><mi mathvariant="normal">SE</mi><mi mathvariant="normal">ex</mi></msub></math>). We combine both and prune conservatively:
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-se-total-dark.png">
+              <img src="assets/eq-se-total-light.png" alt="SE_total = sqrt(SE_ex^2 + SE_perm^2), prune iff phi_hat + 0.5 SE_total < 0" style="width:446px;">
+            </picture>
+          </div>
+          <p>
+            On the full validation set, those marginals give each clause in <math><msub><mi>P</mi><mn>1</mn></msub></math> a Shapley score, uncertainty, and free win/loss counts:
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-s1-scores-dark.png">
+              <img src="assets/eq-s1-scores-light.png" alt="a1: +0.040 +- 0.015 (8W, 1L) -> keep; a2: +0.015 +- 0.018 (6W, 3L) -> keep (high-conflict); a3: -0.030 +- 0.012 (phi_hat + 0.5 SE = -0.024 < 0) -> prune" style="width:573px;">
+            </picture>
+          </div>
+          <p>
+            Running the same audit on <math><msub><mi>P</mi><mn>2</mn></msub></math> (dropping <math><msub><mi>b</mi><mn>3</mn></msub></math>) and <math><msub><mi>P</mi><mn>3</mn></msub></math> (dropping <math><msub><mi>c</mi><mn>1</mn></msub></math>) updates our candidate pool. We pick the #1 prompt by validation LCB as the Anchor (if pruning hurts every prompt, verbatim <math><msub><mi>P</mi><mn>1</mn></msub></math> stays #1 so Stage 1 can never degrade GEPA):
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-cand-pool-dark.png">
+              <img src="assets/eq-cand-pool-light.png" alt="C = { P1 (raw p*): 0.663, P1* = {a1, a2}: 0.693 (Anchor), P2* = {b1, b2}: 0.655, P3* = {c2, c3}: 0.640 }" style="width:542px;">
+            </picture>
+          </div>
+        </div>
+      </li>
+
+      <li class="row">
+        <p class="when">Stage 2A</p>
+        <div class="what">
+          <h3>Contrastive <span class="sc">When</span> gating</h3>
+          <p>
+            We inspect every clause inside Anchor <math><msubsup><mi>P</mi><mn>1</mn><mo>*</mo></msubsup><mo>=</mo><mo>{</mo><msub><mi>a</mi><mn>1</mn></msub><mo>,</mo><msub><mi>a</mi><mn>2</mn></msub><mo>}</mo></math> using its Stage-1 win/loss counts at zero extra API cost:
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-conflict-dark.png">
+              <img src="assets/eq-conflict-light.png" alt="gate iff losses >= 2 and losses >= 0.35 * wins; a1: 8W, 1L (1 < 2) -> leave unconditional; a2: 6W, 3L (3 >= 2.1) -> add WHEN prefix" style="width:457px;">
+            </picture>
+          </div>
+          <p>
+            We show the LLM the 6 questions where <math><msub><mi>a</mi><mn>2</mn></msub></math> helped versus the 3 where it hurt and ask for a short prefix (&le; 18 words, no proper nouns), turning <math><msub><mi>a</mi><mn>2</mn></msub></math> into <em>When &lang;cond&rang;:</em> <math><msub><mi>a</mi><mn>2</mn></msub></math>. We then compare the gated Anchor against {<math><msub><mi>a</mi><mn>1</mn></msub></math>, <math><msub><mi>a</mi><mn>2</mn></msub></math>} on every validation question <math><msub><mi>Q</mi><mi>k</mi></msub></math>:
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-paired-dark.png">
+              <img src="assets/eq-paired-light.png" alt="d_k = s(after, Q_k) - s(baseline, Q_k), accept iff d_bar - 0.35 SE(d) > 0" style="width:513px;">
+            </picture>
+          </div>
+          <p>
+            Suppose the paired LCB gain is +0.012 &gt; 0. We accept it and immediately update the Anchor to {<math><msub><mi>a</mi><mn>1</mn></msub></math>, <em>When &lang;cond&rang;:</em> <math><msub><mi>a</mi><mn>2</mn></msub></math>} (LCB 0.708) before checking any remaining clauses.
+          </p>
+        </div>
+      </li>
+
+      <li class="row">
+        <p class="when">Stage 2B</p>
+        <div class="what">
+          <h3>Cross-prompt donor transfer</h3>
+          <p>
+            Next, we collect up to 8 positive-Shapley (<math><mover accent="true"><mi>&phi;</mi><mo>^</mo></mover><mo>&gt;</mo><mn>0</mn></math>), non-duplicate (<math><mi mathvariant="normal">Jaccard</mi><mo>&lt;</mo><mn>0.65</mn></math>) donor clauses from <math><msubsup><mi>P</mi><mn>2</mn><mo>*</mo></msubsup></math> and <math><msubsup><mi>P</mi><mn>3</mn><mo>*</mo></msubsup></math>, ranked by <math><mover accent="true"><mi>&phi;</mi><mo>^</mo></mover><mo>&minus;</mo><mn>0.5</mn><mspace width="0.15em"/><msub><mi mathvariant="normal">SE</mi><mi mathvariant="normal">total</mi></msub></math>: here [<math><msub><mi>b</mi><mn>1</mn></msub></math>, <math><msub><mi>c</mi><mn>2</mn></msub></math>]. We test appending each onto the Anchor one by one (for any high-conflict donor, we test both raw and <span class="sc">When</span>-gated versions and keep the stronger one):
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-donors-dark.png">
+              <img src="assets/eq-donors-light.png" alt="Try b1: d_bar - 0.35 SE(d) = +0.015 > 0 -> keep (LCB = 0.723); Try c2: d_bar - 0.35 SE(d) = -0.004 <= 0 -> skip (Anchor stays)" style="width:568px;">
+            </picture>
+          </div>
+        </div>
+      </li>
+
+      <li class="row">
+        <p class="when">Final pick</p>
+        <div class="what">
+          <h3>Single held-out test run</h3>
+          <p>
+            We add the merged Anchor <math><msub><mi>P</mi><mi mathvariant="normal">merged</mi></msub></math> to <math><mi mathvariant="script">C</mi></math> and read the validation leaderboard one last time:
+          </p>
+          <div class="eq-block">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="assets/eq-final-pool-dark.png">
+              <img src="assets/eq-final-pool-light.png" alt="P1: 0.663, P1*: 0.693, P2*: 0.655, P3*: 0.640, P_merged = B + {a1, When: a2, b1}: 0.723 (winner)" style="width:488px;">
+            </picture>
+          </div>
+          <p>
+            We evaluate only that single winner on the held-out test set (zero test leakage).
+          </p>
+        </div>
+      </li>
+
+      <li class="row">
+        <p class="when">Hyperparameters</p>
+        <div class="what">
+          <p style="color:var(--slate);">
+            I fixed all five hyperparameters once globally across all six benchmarks (<math><mi>K</mi><mo>&le;</mo><mn>3</mn></math> frontier prompts, <math><mi>M</mi><mo>&le;</mo><mn>6</mn></math> clauses per prompt, <math><mi>R</mi><mo>=</mo><mn>6</mn></math> Shapley permutations, <math><mi>z</mi><mo>=</mo><mn>0.5</mn></math> for UCB pruning, and <math><mi>&lambda;</mi><mo>=</mo><mn>0.35</mn></math> for paired LCB gating and selection) and never tuned them per task, so small validation sets (<math><mi>N</mi><mo>=</mo><mn>80</mn></math>) do not freeze optimization.
+          </p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- Algorithm: borderless LaTeX Palatino rendering (auto light / dark) -->
+  <section class="wrap" id="algorithm">
+    <h2>Algorithm</h2>
+    <p class="lead-p">Complete post-hoc procedure for single-prompt Pareto frontiers.</p>
+    <figure class="algo-fig">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/algo-dark.png">
+        <img src="assets/algo-light.png" alt="Algorithm 1: ShapleyMerge Conservative Two-Stage Merging" loading="lazy">
+      </picture>
+    </figure>
+  </section>
+
+  <!-- Results: unboxed zoomed bar plots + booktabs table + concise prose -->
+  <section class="wrap" id="results">
+    <h2>Results</h2>
+    <p class="lead-p">
+      I ran three seeds (42, 123, 2025) using <code>gpt-6-luna</code> as both actor and reflector, applied ShapleyMerge post-hoc to official <code>gepa v0.1.4</code>, and selected every prompt strictly on validation.
+    </p>
+
+    <div class="view-nav" role="tablist" aria-label="Result plots">
+      <button type="button" class="textbutton" role="tab" id="ptab-bars" aria-selected="true" aria-controls="panel-bars" tabindex="0">Bar plots (zoomed)</button>
+      <span aria-hidden="true">&middot;</span>
+      <button type="button" class="textbutton" role="tab" id="ptab-gain" aria-selected="false" aria-controls="panel-gain" tabindex="-1">Gain vs. GEPA</button>
+      <span aria-hidden="true">&middot;</span>
+      <button type="button" class="textbutton" role="tab" id="ptab-when" aria-selected="false" aria-controls="panel-when" tabindex="-1"><span class="sc">When</span> ablation (7/9)</button>
+    </div>
+
+    <!-- VIEW 1 (DEFAULT): unboxed 2x3 zoomed bar plots -->
+    <div id="panel-bars" class="view-panel" role="tabpanel" aria-labelledby="ptab-bars">
+      <div class="legend">
+        <span><i class="sw" style="background:var(--branch);"></i>GEPA</span>
+        <span><i class="sw" style="background:var(--naive);"></i>Naive merge</span>
+        <span><i class="sw" style="background:var(--indigo);"></i>ShapleyMerge</span>
+        <span><i class="sw-dash"></i>Frontier oracle</span>
+      </div>
+      <div class="bar-grid">
+        <div>
+          <div class="mini-title"><strong>MuSiQue</strong><span class="up">+3.0</span></div>
+          <svg class="mini-svg" viewBox="0 0 216 164" role="img" aria-label="MuSiQue zoomed bar chart: GEPA .659, Naive .610, ShapleyMerge .689, Oracle .746">
+            <line x1="34" y1="22" x2="202" y2="22" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="78" x2="202" y2="78" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="134" x2="202" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <line x1="34" y1="22" x2="34" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--paper)" stroke-width="3"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--slate)" stroke-width="1"/>
+            <text class="ptick" x="28" y="26" text-anchor="end">.76</text>
+            <text class="ptick" x="28" y="82" text-anchor="end">.67</text>
+            <text class="ptick" x="28" y="137" text-anchor="end">.58</text>
+            <line x1="34" y1="30.7" x2="202" y2="30.7" stroke="var(--marigold)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <rect x="46" y="84.8" width="35" height="49.2" rx="2" fill="var(--branch)"/>
+            <rect x="95" y="115.3" width="35" height="18.7" rx="2" fill="var(--naive)"/>
+            <rect x="144" y="66.2" width="35" height="67.8" rx="2" fill="var(--indigo)"/>
+            <text class="pval" x="63.5" y="79" text-anchor="middle" fill="var(--slate)">.659</text>
+            <text class="pval" x="112.5" y="110" text-anchor="middle" fill="var(--naive)">.610</text>
+            <text class="pval" x="161.5" y="60" text-anchor="middle" fill="var(--indigo)" style="font-weight:700;">.689</text>
+            <text class="ptick" x="63.5" y="151" text-anchor="middle">GEPA</text>
+            <text class="ptick" x="112.5" y="151" text-anchor="middle">Naive</text>
+            <text class="pval" x="163" y="151" text-anchor="middle" fill="var(--indigo)" style="font-size:9.5px;">ShapleyMerge</text>
+          </svg>
+        </div>
+
+        <div>
+          <div class="mini-title"><strong>HoVer</strong><span class="up">+4.4</span></div>
+          <svg class="mini-svg" viewBox="0 0 216 164" role="img" aria-label="HoVer zoomed bar chart: GEPA .313, Naive .380, ShapleyMerge .357, Oracle .428">
+            <line x1="34" y1="22" x2="202" y2="22" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="78" x2="202" y2="78" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="134" x2="202" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <line x1="34" y1="22" x2="34" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--paper)" stroke-width="3"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--slate)" stroke-width="1"/>
+            <text class="ptick" x="28" y="26" text-anchor="end">.44</text>
+            <text class="ptick" x="28" y="82" text-anchor="end">.36</text>
+            <text class="ptick" x="28" y="137" text-anchor="end">.28</text>
+            <line x1="34" y1="30.4" x2="202" y2="30.4" stroke="var(--marigold)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <rect x="46" y="110.9" width="35" height="23.1" rx="2" fill="var(--branch)"/>
+            <rect x="95" y="64.0" width="35" height="70.0" rx="2" fill="var(--naive)"/>
+            <rect x="144" y="80.1" width="35" height="53.9" rx="2" fill="var(--indigo)"/>
+            <text class="pval" x="63.5" y="105" text-anchor="middle" fill="var(--slate)">.313</text>
+            <text class="pval" x="112.5" y="58" text-anchor="middle" fill="var(--naive)">.380</text>
+            <text class="pval" x="161.5" y="74" text-anchor="middle" fill="var(--indigo)" style="font-weight:700;">.357</text>
+            <text class="ptick" x="63.5" y="151" text-anchor="middle">GEPA</text>
+            <text class="ptick" x="112.5" y="151" text-anchor="middle">Naive</text>
+            <text class="pval" x="163" y="151" text-anchor="middle" fill="var(--indigo)" style="font-size:9.5px;">ShapleyMerge</text>
+          </svg>
+        </div>
+
+        <div>
+          <div class="mini-title"><strong>AIME 2025*</strong><span class="up">+3.3</span></div>
+          <svg class="mini-svg" viewBox="0 0 216 164" role="img" aria-label="AIME 2025 zoomed bar chart: GEPA .878, Naive .889, ShapleyMerge .911, Seed .944, Oracle .978">
+            <line x1="34" y1="22" x2="202" y2="22" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="78" x2="202" y2="78" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="134" x2="202" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <line x1="34" y1="22" x2="34" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--paper)" stroke-width="3"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--slate)" stroke-width="1"/>
+            <text class="ptick" x="28" y="26" text-anchor="end">1.00</text>
+            <text class="ptick" x="28" y="82" text-anchor="end">.925</text>
+            <text class="ptick" x="28" y="137" text-anchor="end">.85</text>
+            <line x1="34" y1="38.4" x2="202" y2="38.4" stroke="var(--marigold)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <line x1="34" y1="63.8" x2="202" y2="63.8" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 2"/>
+            <text class="psub" x="200" y="59" text-anchor="end" style="fill:var(--ink);">seed .944</text>
+            <rect x="46" y="113.1" width="35" height="20.9" rx="2" fill="var(--branch)"/>
+            <rect x="95" y="104.9" width="35" height="29.1" rx="2" fill="var(--naive)"/>
+            <rect x="144" y="88.5" width="35" height="45.5" rx="2" fill="var(--indigo)"/>
+            <text class="pval" x="63.5" y="107" text-anchor="middle" fill="var(--slate)">.878</text>
+            <text class="pval" x="112.5" y="99" text-anchor="middle" fill="var(--naive)">.889</text>
+            <text class="pval" x="161.5" y="82" text-anchor="middle" fill="var(--indigo)" style="font-weight:700;">.911</text>
+            <text class="ptick" x="63.5" y="151" text-anchor="middle">GEPA</text>
+            <text class="ptick" x="112.5" y="151" text-anchor="middle">Naive</text>
+            <text class="pval" x="163" y="151" text-anchor="middle" fill="var(--indigo)" style="font-size:9.5px;">ShapleyMerge</text>
+          </svg>
+        </div>
+
+        <div>
+          <div class="mini-title"><strong>MATH-500 L3&ndash;5</strong><span class="up">+0.3</span></div>
+          <svg class="mini-svg" viewBox="0 0 216 164" role="img" aria-label="MATH-500 zoomed bar chart: GEPA .724, Naive .681, ShapleyMerge .727, Oracle .804">
+            <line x1="34" y1="22" x2="202" y2="22" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="78" x2="202" y2="78" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="134" x2="202" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <line x1="34" y1="22" x2="34" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--paper)" stroke-width="3"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--slate)" stroke-width="1"/>
+            <text class="ptick" x="28" y="26" text-anchor="end">.82</text>
+            <text class="ptick" x="28" y="82" text-anchor="end">.735</text>
+            <text class="ptick" x="28" y="137" text-anchor="end">.65</text>
+            <line x1="34" y1="32.5" x2="202" y2="32.5" stroke="var(--marigold)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <rect x="46" y="85.2" width="35" height="48.8" rx="2" fill="var(--branch)"/>
+            <rect x="95" y="113.6" width="35" height="20.4" rx="2" fill="var(--naive)"/>
+            <rect x="144" y="83.3" width="35" height="50.7" rx="2" fill="var(--indigo)"/>
+            <text class="pval" x="63.5" y="79" text-anchor="middle" fill="var(--slate)">.724</text>
+            <text class="pval" x="112.5" y="108" text-anchor="middle" fill="var(--naive)">.681</text>
+            <text class="pval" x="161.5" y="77" text-anchor="middle" fill="var(--indigo)" style="font-weight:700;">.727</text>
+            <text class="ptick" x="63.5" y="151" text-anchor="middle">GEPA</text>
+            <text class="ptick" x="112.5" y="151" text-anchor="middle">Naive</text>
+            <text class="pval" x="163" y="151" text-anchor="middle" fill="var(--indigo)" style="font-size:9.5px;">ShapleyMerge</text>
+          </svg>
+        </div>
+
+        <div>
+          <div class="mini-title"><strong>HotpotQA</strong><span>0.0</span></div>
+          <svg class="mini-svg" viewBox="0 0 216 164" role="img" aria-label="HotpotQA zoomed bar chart: GEPA .790, Naive .780, ShapleyMerge .790, Oracle .840">
+            <line x1="34" y1="22" x2="202" y2="22" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="78" x2="202" y2="78" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="134" x2="202" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <line x1="34" y1="22" x2="34" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--paper)" stroke-width="3"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--slate)" stroke-width="1"/>
+            <text class="ptick" x="28" y="26" text-anchor="end">.85</text>
+            <text class="ptick" x="28" y="82" text-anchor="end">.805</text>
+            <text class="ptick" x="28" y="137" text-anchor="end">.76</text>
+            <line x1="34" y1="34.4" x2="202" y2="34.4" stroke="var(--marigold)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <rect x="46" y="96.7" width="35" height="37.3" rx="2" fill="var(--branch)"/>
+            <rect x="95" y="109.1" width="35" height="24.9" rx="2" fill="var(--naive)"/>
+            <rect x="144" y="96.7" width="35" height="37.3" rx="2" fill="var(--indigo)"/>
+            <text class="pval" x="63.5" y="91" text-anchor="middle" fill="var(--slate)">.790</text>
+            <text class="pval" x="112.5" y="103" text-anchor="middle" fill="var(--naive)">.780</text>
+            <text class="pval" x="161.5" y="91" text-anchor="middle" fill="var(--indigo)" style="font-weight:700;">.790</text>
+            <text class="ptick" x="63.5" y="151" text-anchor="middle">GEPA</text>
+            <text class="ptick" x="112.5" y="151" text-anchor="middle">Naive</text>
+            <text class="pval" x="163" y="151" text-anchor="middle" fill="var(--indigo)" style="font-size:9.5px;">ShapleyMerge</text>
+          </svg>
+        </div>
+
+        <div>
+          <div class="mini-title"><strong>IFEval</strong><span class="dn">&minus;1.4</span></div>
+          <svg class="mini-svg" viewBox="0 0 216 164" role="img" aria-label="IFEval zoomed bar chart: GEPA .883, Naive .870, ShapleyMerge .869">
+            <line x1="34" y1="22" x2="202" y2="22" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="78" x2="202" y2="78" stroke="var(--rule)" stroke-width=".8"/>
+            <line x1="34" y1="134" x2="202" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <line x1="34" y1="22" x2="34" y2="134" stroke="var(--slate)" stroke-width="1"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--paper)" stroke-width="3"/>
+            <path d="M29 126 L39 122 M29 130 L39 126" stroke="var(--slate)" stroke-width="1"/>
+            <text class="ptick" x="28" y="26" text-anchor="end">.90</text>
+            <text class="ptick" x="28" y="82" text-anchor="end">.875</text>
+            <text class="ptick" x="28" y="137" text-anchor="end">.85</text>
+            <rect x="46" y="60.1" width="35" height="73.9" rx="2" fill="var(--branch)"/>
+            <rect x="95" y="89.2" width="35" height="44.8" rx="2" fill="var(--naive)"/>
+            <rect x="144" y="91.4" width="35" height="42.6" rx="2" fill="var(--indigo)"/>
+            <text class="pval" x="63.5" y="54" text-anchor="middle" fill="var(--slate)">.883</text>
+            <text class="pval" x="112.5" y="83" text-anchor="middle" fill="var(--naive)">.870</text>
+            <text class="pval" x="161.5" y="85" text-anchor="middle" fill="var(--indigo)" style="font-weight:700;">.869</text>
+            <text class="ptick" x="63.5" y="151" text-anchor="middle">GEPA</text>
+            <text class="ptick" x="112.5" y="151" text-anchor="middle">Naive</text>
+            <text class="pval" x="163" y="151" text-anchor="middle" fill="var(--indigo)" style="font-size:9.5px;">ShapleyMerge</text>
+          </svg>
+        </div>
+      </div>
+      <p class="plot-cap">Each panel uses a zoomed y-axis (<code>//</code>) to highlight gains (+3.0 to +4.4) and naive-merge crashes (&minus;4.3 to &minus;4.9).</p>
+    </div>
+
+    <!-- VIEW 2: diverging lollipop -->
+    <div id="panel-gain" class="view-panel" role="tabpanel" aria-labelledby="ptab-gain" hidden>
+      <div class="legend">
+        <span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--indigo)"/></svg>ShapleyMerge</span>
+        <span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><polygon points="5,1 9,9 1,9" fill="var(--naive)"/></svg>Naive merge</span>
+      </div>
+      <div class="plot-scroll">
+        <svg class="plot-svg" viewBox="0 0 660 326" role="img" aria-label="Diverging lollipop plot showing percentage-point change vs Official GEPA">
+          <line x1="176" y1="20" x2="176" y2="294" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="211" y1="20" x2="211" y2="294" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="281" y1="20" x2="281" y2="294" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="351" y1="16" x2="351" y2="298" stroke="var(--slate)" stroke-width="1.1"/>
+          <line x1="421" y1="20" x2="421" y2="294" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="491" y1="20" x2="491" y2="294" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="561" y1="20" x2="561" y2="294" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="596" y1="20" x2="596" y2="294" stroke="var(--rule)" stroke-dasharray="3 3"/>
+
+          <text class="plbl" x="6" y="51">MuSiQue</text><text class="psub" x="6" y="65">F1 &middot; 3/3 seeds</text>
+          <line x1="351" y1="46" x2="456" y2="46" stroke="var(--indigo)" stroke-width="2"/><circle cx="456" cy="46" r="4.5" fill="var(--indigo)"/><text class="pval" x="466" y="50" fill="var(--indigo)">+3.0</text>
+          <line x1="351" y1="62" x2="179.5" y2="62" stroke="var(--naive)" stroke-width="1.8"/><polygon points="179.5,57 184,65 175,65" fill="var(--naive)"/><text class="pval" x="169" y="66" text-anchor="end" fill="var(--naive)">&minus;4.9</text>
+
+          <text class="plbl" x="6" y="96">HoVer</text><text class="psub" x="6" y="110">Acc &middot; 3 seeds</text>
+          <line x1="351" y1="91" x2="505" y2="91" stroke="var(--indigo)" stroke-width="2"/><circle cx="505" cy="91" r="4.5" fill="var(--indigo)"/><text class="pval" x="515" y="95" fill="var(--indigo)">+4.4</text>
+          <line x1="351" y1="107" x2="585.5" y2="107" stroke="var(--naive)" stroke-width="1.8"/><polygon points="585.5,102 590,110 581,110" fill="var(--naive)"/><text class="pval" x="595" y="111" fill="var(--naive)">+6.7</text>
+
+          <text class="plbl" x="6" y="141">AIME 2025*</text><text class="psub" x="6" y="155">seed .944</text>
+          <line x1="351" y1="136" x2="466.5" y2="136" stroke="var(--indigo)" stroke-width="2"/><circle cx="466.5" cy="136" r="4.5" fill="var(--indigo)"/><text class="pval" x="476" y="140" fill="var(--indigo)">+3.3</text>
+          <line x1="351" y1="152" x2="389.5" y2="152" stroke="var(--naive)" stroke-width="1.8"/><polygon points="389.5,147 394,155 385,155" fill="var(--naive)"/><text class="pval" x="399" y="156" fill="var(--naive)">+1.1</text>
+
+          <text class="plbl" x="6" y="186">MATH-500</text><text class="psub" x="6" y="200">L3&ndash;5</text>
+          <line x1="351" y1="181" x2="361.5" y2="181" stroke="var(--indigo)" stroke-width="2"/><circle cx="361.5" cy="181" r="4.5" fill="var(--indigo)"/><text class="pval" x="371" y="185" fill="var(--indigo)">+0.3</text>
+          <line x1="351" y1="197" x2="200.5" y2="197" stroke="var(--naive)" stroke-width="1.8"/><polygon points="200.5,192 205,200 196,200" fill="var(--naive)"/><text class="pval" x="190" y="201" text-anchor="end" fill="var(--naive)">&minus;4.3</text>
+
+          <text class="plbl" x="6" y="231">HotpotQA</text><text class="psub" x="6" y="245">F1 &middot; 3 seeds</text>
+          <circle cx="351" cy="226" r="4.5" fill="var(--indigo)"/><text class="pval" x="361" y="230" fill="var(--indigo)">0.0</text>
+          <line x1="351" y1="242" x2="316" y2="242" stroke="var(--naive)" stroke-width="1.8"/><polygon points="316,237 320.5,245 311.5,245" fill="var(--naive)"/><text class="pval" x="306" y="246" text-anchor="end" fill="var(--naive)">&minus;1.0</text>
+
+          <text class="plbl" x="6" y="276">IFEval</text><text class="psub" x="6" y="290">4.7% conflict</text>
+          <line x1="351" y1="271" x2="302" y2="271" stroke="var(--indigo)" stroke-width="2"/><circle cx="302" cy="271" r="4.5" fill="var(--indigo)"/><text class="pval" x="292" y="275" text-anchor="end" fill="var(--indigo)">&minus;1.4</text>
+          <line x1="351" y1="287" x2="305.5" y2="287" stroke="var(--naive)" stroke-width="1.8"/><polygon points="305.5,282 310,290 301,290" fill="var(--naive)"/><text class="pval" x="295" y="291" text-anchor="end" fill="var(--naive)">&minus;1.3</text>
+
+          <text class="ptick" x="176" y="316" text-anchor="middle">&minus;5</text>
+          <text class="ptick" x="211" y="316" text-anchor="middle">&minus;4</text>
+          <text class="ptick" x="281" y="316" text-anchor="middle">&minus;2</text>
+          <text class="ptick" x="351" y="316" text-anchor="middle" style="fill:var(--ink);">0 (GEPA)</text>
+          <text class="ptick" x="421" y="316" text-anchor="middle">+2</text>
+          <text class="ptick" x="491" y="316" text-anchor="middle">+4</text>
+          <text class="ptick" x="561" y="316" text-anchor="middle">+6</text>
+          <text class="ptick" x="596" y="316" text-anchor="middle">+7 pts</text>
+        </svg>
+      </div>
+    </div>
+
+    <!-- VIEW 3: WHEN ablation -->
+    <div id="panel-when" class="view-panel" role="tabpanel" aria-labelledby="ptab-when" hidden>
+      <div class="legend">
+        <span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--gain)"/></svg>Win (7/9)</span>
+        <span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--naive)"/></svg>Dip (2/9)</span>
+      </div>
+      <div class="plot-scroll">
+        <svg class="plot-svg" viewBox="0 0 660 318" role="img" aria-label="Per-seed WHEN-gating ablation: 7 wins out of 9 runs, average +1.3 pts">
+          <line x1="146" y1="22" x2="146" y2="288" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="212" y1="22" x2="212" y2="288" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="278" y1="18" x2="278" y2="292" stroke="var(--slate)" stroke-width="1.1"/>
+          <line x1="344" y1="22" x2="344" y2="288" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="410" y1="22" x2="410" y2="288" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="476" y1="22" x2="476" y2="288" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="542" y1="22" x2="542" y2="288" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="608" y1="22" x2="608" y2="288" stroke="var(--rule)" stroke-dasharray="3 3"/>
+          <line x1="363.8" y1="18" x2="363.8" y2="292" stroke="var(--indigo)" stroke-width="1.4" stroke-dasharray="4 3"/>
+          <text class="pval" x="363.8" y="12" text-anchor="middle" fill="var(--indigo)">avg +1.3</text>
+
+          <line x1="6" y1="108" x2="620" y2="108" stroke="var(--rule)"/>
+          <line x1="6" y1="196" x2="620" y2="196" stroke="var(--rule)"/>
+
+          <text class="plbl" x="6" y="52">MuSiQue</text><text class="psub" x="6" y="66">avg +1.9 &middot; 2/3</text>
+          <text class="ptick" x="136" y="45" text-anchor="end">s42</text><line x1="278" y1="41" x2="225.2" y2="41" stroke="var(--naive)" stroke-width="2"/><circle cx="225.2" cy="41" r="4.5" fill="var(--naive)"/><text class="pval" x="215" y="45" text-anchor="end" fill="var(--naive)">&minus;0.8</text>
+          <text class="ptick" x="136" y="70" text-anchor="end">s123</text><line x1="278" y1="66" x2="423.2" y2="66" stroke="var(--gain)" stroke-width="2"/><circle cx="423.2" cy="66" r="4.5" fill="var(--gain)"/><text class="pval" x="433" y="70" fill="var(--gain)">+2.2</text>
+          <text class="ptick" x="136" y="95" text-anchor="end">s2025</text><line x1="278" y1="91" x2="555.2" y2="91" stroke="var(--gain)" stroke-width="2"/><circle cx="555.2" cy="91" r="4.5" fill="var(--gain)"/><text class="pval" x="565" y="95" fill="var(--gain)">+4.2</text>
+
+          <text class="plbl" x="6" y="140">HotpotQA</text><text class="psub" x="6" y="154">avg +0.8 &middot; 2/3</text>
+          <text class="ptick" x="136" y="133" text-anchor="end">s42</text><line x1="278" y1="129" x2="363.8" y2="129" stroke="var(--gain)" stroke-width="2"/><circle cx="363.8" cy="129" r="4.5" fill="var(--gain)"/><text class="pval" x="374" y="133" fill="var(--gain)">+1.3</text>
+          <text class="ptick" x="136" y="158" text-anchor="end">s123</text><line x1="278" y1="154" x2="383.6" y2="154" stroke="var(--gain)" stroke-width="2"/><circle cx="383.6" cy="154" r="4.5" fill="var(--gain)"/><text class="pval" x="394" y="158" fill="var(--gain)">+1.6</text>
+          <text class="ptick" x="136" y="183" text-anchor="end">s2025</text><line x1="278" y1="179" x2="238.4" y2="179" stroke="var(--naive)" stroke-width="2"/><circle cx="238.4" cy="179" r="4.5" fill="var(--naive)"/><text class="pval" x="228" y="183" text-anchor="end" fill="var(--naive)">&minus;0.6</text>
+
+          <text class="plbl" x="6" y="228">HoVer</text><text class="psub" x="6" y="242">avg +1.3 &middot; 3/3</text>
+          <text class="ptick" x="136" y="221" text-anchor="end">s42</text><line x1="278" y1="217" x2="304.4" y2="217" stroke="var(--gain)" stroke-width="2"/><circle cx="304.4" cy="217" r="4.5" fill="var(--gain)"/><text class="pval" x="314" y="221" fill="var(--gain)">+0.4</text>
+          <text class="ptick" x="136" y="246" text-anchor="end">s123</text><line x1="278" y1="242" x2="383.6" y2="242" stroke="var(--gain)" stroke-width="2"/><circle cx="383.6" cy="242" r="4.5" fill="var(--gain)"/><text class="pval" x="394" y="246" fill="var(--gain)">+1.6</text>
+          <text class="ptick" x="136" y="271" text-anchor="end">s2025</text><line x1="278" y1="267" x2="410" y2="267" stroke="var(--gain)" stroke-width="2"/><circle cx="410" cy="267" r="4.5" fill="var(--gain)"/><text class="pval" x="420" y="271" fill="var(--gain)">+2.0</text>
+
+          <text class="ptick" x="146" y="308" text-anchor="middle">&minus;2</text>
+          <text class="ptick" x="212" y="308" text-anchor="middle">&minus;1</text>
+          <text class="ptick" x="278" y="308" text-anchor="middle" style="fill:var(--ink);">0 (OFF)</text>
+          <text class="ptick" x="344" y="308" text-anchor="middle">+1</text>
+          <text class="ptick" x="410" y="308" text-anchor="middle">+2</text>
+          <text class="ptick" x="476" y="308" text-anchor="middle">+3</text>
+          <text class="ptick" x="542" y="308" text-anchor="middle">+4</text>
+          <text class="ptick" x="608" y="308" text-anchor="middle">+5 pts</text>
+        </svg>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table aria-label="Full 6-benchmark results on gpt-6-luna (3 seeds)">
+        <thead>
+          <tr>
+            <th>Benchmark</th>
+            <th class="num">Seed</th>
+            <th class="num">GEPA</th>
+            <th class="num">Naive</th>
+            <th class="num">ShapleyMerge</th>
+            <th class="num">&Delta; vs GEPA (pts)</th>
+            <th class="num">Oracle</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>MuSiQue (F1)</td><td class="num">0.646</td><td class="num">0.659<span class="std">&plusmn;.020</span></td><td class="num">0.610<span class="std">&plusmn;.055</span></td><td class="num"><strong>0.689</strong><span class="std">&plusmn;.017</span></td><td class="num pos">+3.0</td><td class="num" style="color:var(--slate);">0.746</td></tr>
+          <tr><td>HoVer (Acc)&dagger;</td><td class="num">0.283</td><td class="num">0.313<span class="std">&plusmn;.027</span></td><td class="num"><strong>0.380</strong><span class="std">&plusmn;.032</span></td><td class="num">0.357<span class="std">&plusmn;.060</span></td><td class="num pos">+4.4</td><td class="num" style="color:var(--slate);">0.428</td></tr>
+          <tr><td>AIME 2025*</td><td class="num"><strong>0.944</strong><span class="std">&plusmn;.019</span></td><td class="num">0.878<span class="std">&plusmn;.019</span></td><td class="num">0.889<span class="std">&plusmn;.051</span></td><td class="num">0.911<span class="std">&plusmn;.051</span></td><td class="num pos">+3.3</td><td class="num" style="color:var(--slate);">0.978</td></tr>
+          <tr><td>MATH-500 L3&ndash;5</td><td class="num" style="color:var(--slate);">&ndash;</td><td class="num">0.724</td><td class="num">0.681</td><td class="num"><strong>0.727</strong></td><td class="num pos">+0.3</td><td class="num" style="color:var(--slate);">0.804</td></tr>
+          <tr><td>HotpotQA (F1)</td><td class="num">0.766</td><td class="num"><strong>0.790</strong><span class="std">&plusmn;.040</span></td><td class="num">0.780<span class="std">&plusmn;.031</span></td><td class="num"><strong>0.790</strong><span class="std">&plusmn;.039</span></td><td class="num">0.0</td><td class="num" style="color:var(--slate);">0.840</td></tr>
+          <tr><td>IFEval (Acc)</td><td class="num">0.870</td><td class="num"><strong>0.883</strong></td><td class="num">0.870</td><td class="num">0.869</td><td class="num neg">&minus;1.4</td><td class="num" style="color:var(--slate);">&ndash;</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      *On AIME 2025 (seed 42), a Stage-1 Shapley-pruned candidate scored 29/30, beating the original frontier oracle (28/30). &dagger;Running ShapleyMerge in-loop reaches 0.389 on HoVer.
+    </p>
+
+    <div class="prose-after">
+      <h3 class="subh">Controlled <span class="sc">When</span>-gating ablation</h3>
+      <p>
+        Running ShapleyMerge in-loop under identical settings across 3 seeds &times; 3 QA tasks, contrastive <span class="sc">When</span> gating ON beats OFF on 7 of 9 runs (+1.3 pts avg lift): MuSiQue 0.695 vs 0.677 (+1.9, 2/3), HotpotQA 0.788 vs 0.780 (+0.8, 2/3), and HoVer 0.389 vs 0.376 (+1.3, 3/3).
+      </p>
+      <h3 class="subh">Where ShapleyMerge does not help</h3>
+      <p>
+        When a weaker model reflects on itself (<code>gpt-5.4-mini</code>, 0.344 AIME 2025 seed), GEPA stalls at the raw seed on 3 of 6 QA runs and the LCB gate accepts 0 of 6 transfers, so ShapleyMerge stays safely flat (MuSiQue 0.646 vs GEPA 0.649, avoiding Naive&rsquo;s &minus;5.7 crash to 0.592). Post-hoc ShapleyMerge also adds 7.2k&ndash;8.2k API calls on QA (1.5k&ndash;1.7k on AIME 2025), offers little headroom when conflict is low (IFEval, 4.7%) or the clean seed already leads (AIME 2025, 0.944), and runs strictly downstream, composing cleanly with upstream extensions like AdaMAST and GEPA-Curator.
+      </p>
+    </div>
+  </section>
+
+<dialog class="wb-modal" id="wb-modal" aria-labelledby="wb-title">
+  <div class="wb-head">
+    <h2 id="wb-title">Raw Whiteboard Notes</h2>
+    <div class="wb-actions">
+      <a href="whiteboard.html" target="_blank" rel="noopener">Open standalone page</a>
+      <button type="button" class="textbutton" id="close-wb">Close</button>
+    </div>
+  </div>
+  <div class="wb-body">
+    <p class="wb-intro">Unedited handwritten notes working through the two-stage algorithm (still nicknamed &ldquo;GEPA++&rdquo; on Page 1 before I renamed it to ShapleyMerge).</p>
+    <figure class="wb-item">
+      <figcaption class="wb-lbl"><em>Page 1</em> &middot; Frontier split into atomic clauses and Stage 1 Monte Carlo Shapley marginals on base B.</figcaption>
+      <img src="assets/whiteboard-p1.jpg" alt="Raw whiteboard notes page 1: frontier split into atomic clauses and Stage 1 Monte Carlo Shapley marginals on base B." loading="lazy">
+    </figure>
+    <figure class="wb-item">
+      <figcaption class="wb-lbl"><em>Page 2</em> &middot; Standard-error UCB pruning rule, Stage-1 candidate pool {P1, P1*, P2*, P3*}, and Stage 2A setup.</figcaption>
+      <img src="assets/whiteboard-p2.jpg" alt="Raw whiteboard notes page 2: standard-error UCB pruning rule, Stage-1 candidate pool {P1, P1*, P2*, P3*}, and Stage 2A setup." loading="lazy">
+    </figure>
+    <figure class="wb-item">
+      <figcaption class="wb-lbl"><em>Page 3</em> &middot; Contrastive When-gating trigger (at least 2 losses and losses > 0.35 wins), paired delta d<sub>k</sub>, and baseline update.</figcaption>
+      <img src="assets/whiteboard-p3.png" alt="Raw whiteboard notes page 3: contrastive When-gating trigger, paired delta d_k, and baseline update." loading="lazy">
+    </figure>
+  </div>
+</dialog>
+</main>
+
+<footer class="wrap foot">
+  <p><a href="mailto:ojhaaashutosh1005@gmail.com">ojhaaashutosh1005@gmail.com</a></p>
+  <ul class="links">
+    <li><a href="https://ashutoshoj.github.io/">Home</a></li>
+    <li><a href="https://github.com/ghatotkachhh">GitHub</a></li>
+    <li><a href="https://www.linkedin.com/in/ashutosh-ojha-375b59256/">LinkedIn</a></li>
+    <li><a href="https://www.kaggle.com/ghatotkachh">Kaggle</a></li>
+  </ul>
+  <p class="updated">All results come from 3 seeds (42, 123, 2025) on official <code>gepa v0.1.4</code> with validation-only selection.</p>
+</footer>
+
+<script>
+(() => {
+  /* ---------- Animated Pareto-merge hero SVG (mirrors ashutoshoj.github.io) ---------- */
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.getElementById('tree');
+  const rerun = document.getElementById('rerun');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const el = (tag, attrs = {}) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+
+  const makeRng = (s) => {
+    let a = s >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  function draw(seedVal, animate) {
+    const rng = makeRng(seedVal);
+    svg.classList.remove('run');
+    svg.textContent = '';
+
+    const jitter = (amp) => (rng() - 0.5) * 2 * amp;
+    const pY = [34 + jitter(7), 95 + jitter(8), 156 + jitter(7)];
+    const xStart = 38;
+    const xP = 112 + jitter(10);
+    const xClause = 292 + jitter(16);
+    const xAudit = 474 + jitter(18);
+    const xAnchor = 642 + jitter(16);
+    const xFinal = 832;
+    const anchorPrompt = Math.floor(rng() * 3);
+
+    const addCurve = (x1, y1, x2, y2, cls, delay, fadeDelay) => {
+      const mx = (x1 + x2) / 2;
+      const d = `M${x1.toFixed(1)} ${y1.toFixed(1)} C${mx.toFixed(1)} ${y1.toFixed(1)} ${mx.toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      const path = el('path', { d, class: cls });
+      svg.appendChild(path);
+      const len = path.getTotalLength();
+      path.style.setProperty('--len', len.toFixed(1));
+      path.style.setProperty('--d', `${delay}ms`);
+      if (fadeDelay != null) path.style.setProperty('--fd', `${fadeDelay}ms`);
+      return path;
+    };
+
+    const addNode = (cx, cy, r, cls, delay, extra = {}) => {
+      const c = el('circle', { cx: cx.toFixed(1), cy: cy.toFixed(1), r, class: cls });
+      c.style.setProperty('--d', `${delay}ms`);
+      if (extra.fd != null) c.style.setProperty('--fd', `${extra.fd}ms`);
+      if (extra.kd != null) c.style.setProperty('--kd', `${extra.kd}ms`);
+      svg.appendChild(c);
+      return c;
+    };
+
+    // Seed -> 3 Pareto frontier prompts
+    const seedY = 95 + jitter(10);
+    pY.forEach((y, i) => addCurve(xStart, seedY, xP, y, 'edge', 40 + i * 40, null));
+    pY.forEach((y, i) => addCurve(xStart, seedY, xP, y, 'lineage', 380 + i * 40, null));
+
+    // Randomize clause count (3 or 4), pruned clause, and WHEN-gated clause per prompt
+    const bands = [[16, 56], [74, 116], [134, 174]];
+    const clauses = bands.map(([lo, hi], pi) => {
+      const count = rng() < 0.35 ? 4 : 3;
+      const prunedIdx = Math.floor(rng() * count);
+      const keptIndices = [];
+      for (let i = 0; i < count; i++) if (i !== prunedIdx) keptIndices.push(i);
+      const gateIdx = pi === anchorPrompt ? keptIndices[Math.floor(rng() * keptIndices.length)] : -1;
+      const list = [];
+      for (let i = 0; i < count; i++) {
+        const y = lo + (i / (count - 1)) * (hi - lo) + jitter(2.5);
+        list.push({
+          pi,
+          y,
+          cx: xClause + jitter(12),
+          ax: xAudit + jitter(12),
+          keep: i !== prunedIdx,
+          gated: i === gateIdx,
+        });
+      }
+      return list;
+    });
+
+    // Draw split & Stage 1 Shapley audit branches
+    const donorPool = [];
+    const surviving = [];
+    clauses.forEach((list, pi) => {
+      list.forEach((cl, ci) => {
+        const d0 = 200 + pi * 55 + ci * 32;
+        addCurve(xP, pY[pi], cl.cx, cl.y, cl.keep ? 'edge' : 'edge fade', d0, cl.keep ? null : 760);
+        if (cl.keep) {
+          addCurve(cl.cx, cl.y, cl.ax, cl.y, 'edge', d0 + 180, null);
+          addCurve(cl.cx, cl.y, cl.ax, cl.y, 'lineage', 620 + pi * 50, null);
+          if (pi === anchorPrompt) surviving.push(cl);
+          else donorPool.push(cl);
+        } else {
+          const dropY = cl.y + (rng() < 0.5 ? -9 : 9);
+          addCurve(cl.cx, cl.y, xAudit - 62 + jitter(16), dropY, 'edge fade', d0 + 180, 760);
+        }
+      });
+    });
+
+    // Shuffle donors and accept 1 or 2 via paired LCB; maybe gate one accepted donor
+    for (let i = donorPool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [donorPool[i], donorPool[j]] = [donorPool[j], donorPool[i]];
+    }
+    const nAccept = Math.min(donorPool.length, rng() < 0.55 ? 2 : 1);
+    const acceptedDonors = donorPool.slice(0, nAccept);
+    const rejectedDonors = donorPool.slice(nAccept);
+    if (acceptedDonors.length && rng() < 0.45) acceptedDonors[0].gated = true;
+
+    const merged = [...surviving, ...acceptedDonors].sort((a, b) => a.y - b.y);
+    const finalY = Math.max(46, Math.min(144, merged.reduce((s, c) => s + c.y, 0) / merged.length + jitter(6)));
+    const span = Math.max(16, (merged.length - 1) * 16);
+    const anchorYs = merged.map((_, i) => finalY - span / 2 + (merged.length === 1 ? 0 : (i / (merged.length - 1)) * span));
+
+    merged.forEach((cl, i) => {
+      addCurve(cl.ax, cl.y, xAnchor, anchorYs[i], 'lineage', 880 + i * 38);
+      addCurve(xAnchor, anchorYs[i], xFinal, finalY, 'lineage', 1120 + i * 30);
+    });
+    rejectedDonors.forEach((cl, i) => {
+      const fadeY = cl.y + (cl.y > finalY ? 10 : -10);
+      addCurve(cl.ax, cl.y, xAnchor - 52 + jitter(16), fadeY, 'edge fade', 860 + i * 25, 1140);
+    });
+
+    // Draw nodes on top
+    addNode(xStart, seedY, 4.5, 'node kept', 0, { kd: 100 });
+    pY.forEach((y, i) => {
+      addNode(xP, y, i === anchorPrompt ? 5.2 : 4.2, 'node kept', 160 + i * 35, { kd: 450 });
+    });
+    clauses.forEach((list, pi) => {
+      list.forEach((cl, ci) => {
+        const d0 = 320 + pi * 50 + ci * 28;
+        const ncls = cl.keep ? (cl.gated ? 'node gated' : 'node kept') : 'node fade';
+        addNode(cl.cx, cl.y, cl.keep ? 4 : 3.2, ncls, d0, { fd: 760, kd: 650 });
+        if (cl.keep) {
+          addNode(cl.ax, cl.y, cl.gated ? 4.5 : 3.8, cl.gated ? 'node gated' : 'node kept', d0 + 180, { kd: 780 });
+        }
+      });
+    });
+    merged.forEach((cl, i) => {
+      addNode(xAnchor, anchorYs[i], cl.gated ? 4.4 : 4, cl.gated ? 'node gated' : 'node kept', 1020 + i * 35, { kd: 1050 });
+    });
+
+    // Final marigold merged prompt + halo
+    const halo = el('circle', { cx: xFinal, cy: finalY.toFixed(1), r: 16, class: 'halo' });
+    halo.style.setProperty('--d', '1320ms');
+    svg.appendChild(halo);
+    addNode(xFinal, finalY, 6.5, 'best', 1280);
+
+    // Subtle italic stage labels
+    [
+      [xStart, seedY + 21, 'seed', 'middle', 200],
+      [xP, 14, `P\u2081, P\u2082, P\u2083 (anchor: P${['\u2081', '\u2082', '\u2083'][anchorPrompt]})`, 'middle', 320],
+      [xClause, 187, 'clauses', 'middle', 540],
+      [xAudit, 187, 'Shapley audit', 'middle', 760],
+      [xAnchor, 187, 'paired LCB', 'middle', 1040],
+      [xFinal, Math.min(182, finalY + 29), 'merged', 'middle', 1320],
+    ].forEach(([x, y, txt, anchor, d]) => {
+      const t = el('text', { x: x.toFixed(1), y: y.toFixed(1), class: 'lbl', 'text-anchor': anchor });
+      t.textContent = txt;
+      t.style.setProperty('--d', `${d}ms`);
+      svg.appendChild(t);
+    });
+
+    if (animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add('run')));
+    } else {
+      svg.classList.add('run');
+    }
+  }
+
+  let seed = (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0;
+  draw(seed, !calm.matches);
+  rerun.addEventListener('click', () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    draw(seed, !calm.matches);
+  });
+
+  /* ---------- Inline result view switcher ---------- */
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  const panels = tabs.map(t => document.getElementById(t.getAttribute('aria-controls')));
+  const activate = (idx, focus) => {
+    tabs.forEach((t, i) => {
+      const on = i === idx;
+      t.setAttribute('aria-selected', String(on));
+      t.setAttribute('tabindex', on ? '0' : '-1');
+      if (panels[i]) panels[i].hidden = !on;
+    });
+    if (focus) tabs[idx].focus();
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => activate(i, false));
+    t.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') { e.preventDefault(); activate((i + 1) % tabs.length, true); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); activate((i - 1 + tabs.length) % tabs.length, true); }
+    });
+  });
+
+  /* ---------- Whiteboard notes modal (progressive enhancement) ---------- */
+  const openWb = document.getElementById('open-wb');
+  const wbModal = document.getElementById('wb-modal');
+  const closeWb = document.getElementById('close-wb');
+  if (openWb && wbModal && typeof wbModal.showModal === 'function') {
+    openWb.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      wbModal.showModal();
+    });
+    if (closeWb) closeWb.addEventListener('click', () => wbModal.close());
+    wbModal.addEventListener('click', (e) => {
+      if (e.target === wbModal) wbModal.close();
+    });
+  }
+})();
+</script>
+</body>
+</html>
