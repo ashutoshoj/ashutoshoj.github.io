@@ -37,7 +37,7 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #0c0d24;
     --ink: #ebebf3;
     --indigo: #b4bbff;
@@ -51,6 +51,20 @@
     --gain: #62d48c;
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --paper: #0c0d24;
+  --ink: #ebebf3;
+  --indigo: #b4bbff;
+  --slate: #a3a6c4;
+  --rule: #2c2f52;
+  --branch: #4b4f7d;
+  --marigold: #f4b52a;
+  --code: #16183a;
+  --underline: rgba(180, 187, 255, .38);
+  --naive: #e37b74;
+  --gain: #62d48c;
+  color-scheme: dark;
 }
 
 /* ---------- Base ---------- */
@@ -412,7 +426,14 @@ tbody tr:last-child td { border-bottom: 0; }
   html { scroll-behavior: auto; }
   .tree * { transition: none !important; }
 }
+.theme-toggle {
+  display: inline-flex; align-items: center; gap: .32rem;
+  font: inherit; color: var(--slate); background: none; border: 0; padding: 0; cursor: pointer;
+}
+.theme-toggle:hover { color: var(--indigo); text-decoration: underline; text-underline-offset: .2em; }
+.theme-toggle svg { width: .92em; height: .92em; flex-shrink: 0; }
 </style>
+<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body id="top">
 <a class="skip" href="#main">Skip to content</a>
@@ -425,6 +446,7 @@ tbody tr:last-child td { border-bottom: 0; }
       <li><a href="#method">Method</a></li>
       <li><a href="#algorithm">Algorithm</a></li>
       <li><a href="#results">Results</a></li>
+      <li><button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch color theme"></button></li>
     </ul>
   </nav>
 </header>
@@ -1209,6 +1231,37 @@ tbody tr:last-child td { border-bottom: 0; }
     wbModal.addEventListener('click', (e) => {
       if (e.target === wbModal) wbModal.close();
     });
+  }
+  /* ---------- Theme toggle (also swaps light/dark LaTeX equation PNGs) ---------- */
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('theme-toggle');
+  const themeMq = matchMedia('(prefers-color-scheme: dark)');
+  const darkSources = document.querySelectorAll('picture source[srcset*="-dark.png"]');
+  const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+  const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  const isDark = () => {
+    const t = root.getAttribute('data-theme');
+    return t ? t === 'dark' : themeMq.matches;
+  };
+  const syncTheme = () => {
+    const dark = isDark();
+    darkSources.forEach((src) => { src.media = dark ? 'all' : 'not all'; });
+    if (!themeBtn) return;
+    themeBtn.innerHTML = dark ? SUN + 'Light' : MOON + 'Dark';
+    const lbl = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    themeBtn.setAttribute('aria-label', lbl);
+    themeBtn.title = lbl;
+  };
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = isDark() ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch {}
+      syncTheme();
+    });
+    if (themeMq.addEventListener) themeMq.addEventListener('change', syncTheme);
+    else if (themeMq.addListener) themeMq.addListener(syncTheme);
+    syncTheme();
   }
 })();
 </script>

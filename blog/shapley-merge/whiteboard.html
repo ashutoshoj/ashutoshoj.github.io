@@ -25,7 +25,7 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #0c0d24;
     --ink: #ebebf3;
     --indigo: #b4bbff;
@@ -34,6 +34,15 @@
     --underline: rgba(180, 187, 255, .38);
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --paper: #0c0d24;
+  --ink: #ebebf3;
+  --indigo: #b4bbff;
+  --slate: #a3a6c4;
+  --rule: #2c2f52;
+  --underline: rgba(180, 187, 255, .38);
+  color-scheme: dark;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
@@ -70,8 +79,15 @@ a:hover { text-decoration-color: currentColor; }
   font-size: 1rem;
 }
 .top .home { color: var(--ink); text-decoration: none; }
+.top ul { display: flex; flex-wrap: wrap; gap: .25rem 1.35rem; align-items: baseline; }
 .top nav a { color: var(--slate); text-decoration: none; }
 .top nav a:hover { color: var(--indigo); text-decoration: underline; }
+.theme-toggle {
+  display: inline-flex; align-items: center; gap: .32rem;
+  font: inherit; color: var(--slate); background: none; border: 0; padding: 0; cursor: pointer;
+}
+.theme-toggle:hover { color: var(--indigo); text-decoration: underline; text-underline-offset: .2em; }
+.theme-toggle svg { width: .92em; height: .92em; flex-shrink: 0; }
 .intro { margin-top: clamp(2.5rem, 6vw, 4rem); max-width: 65ch; }
 h1 {
   font-size: clamp(2.25rem, 5.5vw, 3.15rem);
@@ -132,12 +148,16 @@ section { margin-top: clamp(2.75rem, 6vw, 4rem); }
   .what { grid-column: 1; padding-left: 1.1rem; }
 }
 </style>
+<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body>
 <header class="wrap top">
   <a class="home" href="https://ashutoshoj.github.io/">Ashutosh Ojha</a>
   <nav aria-label="Navigation">
-    <a href="./">&larr; Back to ShapleyMerge</a>
+    <ul>
+      <li><a href="./">&larr; Back to ShapleyMerge</a></li>
+      <li><button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch color theme"></button></li>
+    </ul>
   </nav>
 </header>
 
@@ -192,5 +212,37 @@ section { margin-top: clamp(2.75rem, 6vw, 4rem); }
     <li><a href="https://www.kaggle.com/ghatotkachh">Kaggle</a></li>
   </ul>
 </footer>
+<script>
+(() => {
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('theme-toggle');
+  const themeMq = matchMedia('(prefers-color-scheme: dark)');
+  const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+  const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  const isDark = () => {
+    const t = root.getAttribute('data-theme');
+    return t ? t === 'dark' : themeMq.matches;
+  };
+  const syncTheme = () => {
+    if (!themeBtn) return;
+    const dark = isDark();
+    themeBtn.innerHTML = dark ? SUN + 'Light' : MOON + 'Dark';
+    const lbl = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    themeBtn.setAttribute('aria-label', lbl);
+    themeBtn.title = lbl;
+  };
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = isDark() ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch {}
+      syncTheme();
+    });
+    if (themeMq.addEventListener) themeMq.addEventListener('change', syncTheme);
+    else if (themeMq.addListener) themeMq.addListener(syncTheme);
+    syncTheme();
+  }
+})();
+</script>
 </body>
 </html>
